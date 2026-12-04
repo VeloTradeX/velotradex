@@ -56,6 +56,32 @@ describe('KacangParser', () => {
     expect(s.riskMultiplier).toBe(2);
   });
 
+  it('加倍标记变体（double lot size / 大小写）映射为 riskMultiplier=2', async () => {
+    const a = await parseOne(
+      'Gold sell now double lot size @ 4380 - 4384\n\ntp1 : 4365\ntp2 : 4360\nsl : 4388\n\nLayer slowly in zone !',
+    );
+    expect(a![0].riskMultiplier).toBe(2);
+
+    const b = await parseOne(
+      'GOLD BUY NOW DOUBLE LOTTT @ 4358 - 4354\n\ntp1 : 4365\ntp2 : 4370\nsl : 4345',
+    );
+    expect(b![0].riskMultiplier).toBe(2);
+  });
+
+  it('加倍标记写在非首行也能识别（扫描整条消息）', async () => {
+    const strategies = await parseOne(
+      'Gold buy now @ 4325 - 4321\n\ntp1 : 4335\ntp2 : 4340\nsl : 4318\n\nReady double lot size mari',
+    );
+    expect(strategies![0].riskMultiplier).toBe(2);
+  });
+
+  it('无加倍标记时为 riskMultiplier=1', async () => {
+    const strategies = await parseOne(
+      'Gold buy now @ 4325 - 4321\n\ntp1 : 4335\ntp2 : 4340\nsl : 4318\n\nLayer slowly in zone !',
+    );
+    expect(strategies![0].riskMultiplier).toBe(1);
+  });
+
   it('单价格入场点按方向推断区间第二点', async () => {
     const buy = await parseOne('Gold buy now @ 4177\n\ntp1 : 4185\ntp2 : 4190\nsl : 4170\n\nLayer slowly in zone !');
     expect(buy![0].entryPrice).toBe('4173'); // 买单第二点 = 4177-4

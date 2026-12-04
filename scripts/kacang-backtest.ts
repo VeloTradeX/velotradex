@@ -11,6 +11,14 @@
  * - 同根 K 线 TP/SL 冲突裁决：取离入场价更近的价位成交（保守）。
  * - 持仓过夜不设超时；数据结束仍未平仓记为「未平仓」(open)。
  *
+ * 时间型 TP（tpTime）与手动平仓时间（closeTime）：
+ * - 博主开仓后会回复引用原开仓消息：
+ *   * 附上图片（形如 `回复: [..](discord 消息链接)\n[Photo]`）→ 记为该信号的 tpTime（时间型止盈）；
+ *   * 明确播报手动平仓（正文含 cut / close / cutloss，马来语习惯，可能不附图）→ 记为该信号的 closeTime。
+ * - 两个字段均通过回复链接中的 Discord 消息 ID（snowflake）反解被引用消息时间，精确匹配开仓信号的时间戳；
+ *   各自取该信号首次出现的对应回复时刻；无对应回复则为 null。
+ * - tpTime 表示时间型止盈，closeTime 表示手动清仓；tp1 / tp2 仍保留为价格目标。
+ *
  * 资金/仓位模型（对齐 mansoor 通用回测框架）：
  * - 初始资金默认 $1000，每单风险默认 $50（--initial-capital / --risk-per-trade 调整）。
  * - 双层入场各承担 risk/2；手数标签（normal=1 / double=2）作为 riskMultiplier 放大仓位。
@@ -20,6 +28,8 @@
  *
  * 用法：
  *   # 阶段一：干跑解析历史消息，输出 Kacang 信号 JSON
+ *   #         （输出文件已存在时会按秒级时间戳去重，与已有信号时间戳重复的消息直接跳过不解析，
+ *   #          新信号增量追加到末尾）
  *   npx ts-node scripts/kacang-backtest.ts parse \
  *     --input examples/kacang.json \
  *     --output examples/kacang_signals.json
@@ -54,6 +64,10 @@ type KacangSignal = {
   tp1: number | null;
   tp2: number | null;
   sl: number | null;
+  // 时间型 TP：博主开仓后回复引用原信号并附上图片的时刻（时间戳，非价格）。
+  tpTime: string | null;
+  // 手动平仓时间：博主回复引用原信号并明确播报 cut/close 的时刻（时间戳，非价格）。
+  closeTime: string | null;
   rawMessage: string;
   sourceType: string;
   backtest: KacangResult | null;
@@ -263,6 +277,58 @@ function round2(n: number): number {
 }
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+/** 时间戳秒级去重键：统一转 UTC 后取秒精度（YYYY-MM-DDTHH:mm:ss），毫秒及以下忽略。 */
+function secondKey(ts: unknown): string | null {
+  if (typeof ts !== 'string' || !ts) return null;
+  const t = new Date(ts).getTime();
+  if (!Number.isFinite(t)) return null;
+  return new Date(t).toISOString().slice(0, 19);
+}
+
+// ─── 时间型 TP（tpTime）与手动平仓时间（closeTime）：回复引用原信号 ─────────
+// 博主开仓后，会回复（引用）原开仓消息：
+//   * 附一张图片，形如 回复: [<摘要>](.../messageId)\n[Photo] → 记 tpTime（时间型止盈）；
+//   * 明确播报手动平仓（正文含 cut / close / cutloss，可能不附图）→ 记 closeTime（手动清仓）。
+// 两者均为时间戳（非价格），分别记录到被引用信号对应字段。
+
+const REPLY_PATTERN = /^回复:|^>\s/m;
+const DISCORD_MESSAGE_URL_PATTERN = /discord(?:app)?\.com\/channels\/\d+\/\d+\/(\d+)/;
+
+/** 回复消息是否带图片：附件 URL 为图片格式，或正文含 [Photo] 占位符。 */
+function hasImage(msg: any): boolean {
+  const atts = Array.isArray(msg?.attachments) ? msg.attachments : [];
+  if (atts.some((a: any) => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(String(a?.url || '')))) return true;
+  return typeof msg?.content === 'string' && msg.content.includes('[Photo]');
+}
+
+/**
+ * 回复消息是否为「明确的手动平仓」播报：正文直接说 cut / close / cutloss
+ * （Kacang 用马来语口语播报砍仓，可能不附图）。命中即视为手动平仓。
+ */
+const MANUAL_CLOSE_PATTERN = /\b(?:cut|close|cutloss)\b/i;
+function isManualCloseReply(msg: any): boolean {
+  return typeof msg?.content === 'string' && MANUAL_CLOSE_PATTERN.test(msg.content);
+}
+
+/** Discord snowflake → 毫秒时间戳（snowflake epoch = 2015-01-01T00:00:00Z）。 */
+function snowflakeToMs(id: string): number | null {
+  if (!/^\d+$/.test(id)) return null;
+  try {
+    const ms = (BigInt(id) >> BigInt(22)) + BigInt(1420070400000);
+    const n = Number(ms);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 从回复消息中解析出被引用原消息的时间（毫秒），用于定位对应的开仓信号。 */
+function referencedMessageMs(content: string): number | null {
+  if (typeof content !== 'string' || !REPLY_PATTERN.test(content)) return null;
+  const m = content.match(DISCORD_MESSAGE_URL_PATTERN);
+  return m ? snowflakeToMs(m[1]) : null;
 }
 
 // ─── 回测引擎（1m K 线 · 收盘价模型 · 双层入场） ───────────────────────
@@ -593,15 +659,53 @@ function buildDiscordMessage(message: any, index: number): any {
   };
 }
 
-async function replayKacang(messages: any[]): Promise<KacangSignal[]> {
+async function replayKacang(
+  messages: any[],
+  seenSeconds: Set<string> = new Set(),
+  existingSignals: KacangSignal[] = [],
+): Promise<KacangSignal[]> {
   const parser = new KacangParser();
   const signals: KacangSignal[] = [];
   let inferredCount = 0;
 
+  // 开仓信号时间(ms) → 信号：用于把「回复+附图」/「手动平仓」消息关联回对应的开仓信号。
+  // 预置已有信号，保证增量解析时旧信号也能被后续回复补上 tpTime / closeTime。
+  const signalByMs = new Map<number, KacangSignal>();
+  const indexSignal = (s: KacangSignal) => {
+    const ms = new Date(s.timestamp).getTime();
+    if (Number.isFinite(ms)) signalByMs.set(ms, s);
+  };
+  for (const s of existingSignals) indexSignal(s);
+
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
+
+    // 回复引用原开仓信号，分别写入对应字段（各取首次，已有值则忽略不覆盖）：
+    // - 带附图 → tpTime（时间型止盈）；
+    // - 明确播报手动平仓（cut/close）→ closeTime（手动清仓）。
+    if (hasImage(msg) || isManualCloseReply(msg)) {
+      const refMs = referencedMessageMs(msg.content || '');
+      const target = refMs != null ? signalByMs.get(refMs) : undefined;
+      if (target) {
+        if (hasImage(msg) && !target.tpTime) {
+          target.tpTime = msg.timestamp || null;
+        }
+        if (isManualCloseReply(msg) && !target.closeTime) {
+          target.closeTime = msg.timestamp || null;
+        }
+      }
+    }
+
+    // 秒级时间戳去重：已有信号占用的时刻，直接跳过该消息（不解析、不产出信号）
+    const msgKey = secondKey(msg.timestamp);
+    if (msgKey && seenSeconds.has(msgKey)) {
+      console.log(`  跳过消息 [${msg.timestamp}]：秒级时间戳与已有信号重复`);
+      continue;
+    }
+
     const parsed = await parser.parse(buildDiscordMessage(msg, i), true);
     if (parsed) {
+      let produced = 0;
       for (const s of parsed) {
         if (s.action !== 'open') continue;
 
@@ -634,16 +738,21 @@ async function replayKacang(messages: any[]): Promise<KacangSignal[]> {
           tp1: targets[0] ?? null,
           tp2: targets[1] ?? null,
           sl,
+          tpTime: null,
+          closeTime: null,
           rawMessage: msg.content || '',
           sourceType: s.sourceType || 'text',
           backtest: null,
         });
+        indexSignal(signals[signals.length - 1]);
 
+        produced++;
         // 统计被截断经均值反推补全的信号（解析器已打逐条 warning 日志）
         if (s.sourceType === 'text_inferred') {
           inferredCount++;
         }
       }
+      if (produced > 0 && msgKey) seenSeconds.add(msgKey);
       continue;
     }
   }
@@ -1151,8 +1260,48 @@ async function runParse(opts: any): Promise<void> {
   if (!fs.existsSync(inputFile)) throw new Error(`输入文件不存在: ${inputFile}`);
 
   const messages = JSON.parse(fs.readFileSync(inputFile, 'utf8')) as any[];
-  console.log(`干跑解析 ${messages.length} 条消息...`);
-  const signals = await replayKacang(messages);
+
+  // 已有输出文件中的信号：用于秒级时间戳去重，未重复的新信号将增量追加到文件末尾
+  let existingSignals: KacangSignal[] = [];
+  if (fs.existsSync(outputFile)) {
+    try {
+      const existing = JSON.parse(fs.readFileSync(outputFile, 'utf8')) as SignalsFile;
+      existingSignals = existing.signals || [];
+      console.log(`检测到已有信号文件，已加载 ${existingSignals.length} 条信号，将做秒级去重并增量追加`);
+    } catch {
+      console.log(`警告: 输出文件 ${outputFile} 不是有效 JSON，将重新生成。`);
+    }
+  }
+
+  // 秒级时间戳去重：消息时间戳（秒级）与已有信号重复 → 整条消息跳过，不做解析
+  const seenSeconds = new Set<string>();
+  for (const s of existingSignals) {
+    const k = secondKey(s.timestamp);
+    if (k) seenSeconds.add(k);
+  }
+  const toParse = messages.filter((m) => {
+    const k = secondKey(m?.timestamp);
+    return !(k && seenSeconds.has(k));
+  });
+  const skippedCount = messages.length - toParse.length;
+  if (skippedCount > 0) {
+    console.log(`秒级时间戳去重: 跳过 ${skippedCount} 条与已有信号时间戳重复的消息`);
+  }
+
+  console.log(`干跑解析 ${toParse.length} 条消息（输入共 ${messages.length} 条）...`);
+  const signals = await replayKacang(toParse, seenSeconds, existingSignals);
+
+  // 增量追加：新信号接在已有信号之后，重新编号
+  const merged = [...existingSignals];
+  let nextId = merged.length;
+  for (const s of signals) {
+    s.id = ++nextId;
+    merged.push(s);
+  }
+
+  // 统一输出格式：确保每条信号都带 tpTime / closeTime 字段（无对应回复时为 null）
+  for (const s of merged) if (s.tpTime === undefined) s.tpTime = null;
+  for (const s of merged) if (s.closeTime === undefined) s.closeTime = null;
 
   const signalsFile: SignalsFile = {
     meta: {
@@ -1161,19 +1310,22 @@ async function runParse(opts: any): Promise<void> {
       parsedAt: new Date().toISOString(),
       textOnly: true,
     },
-    signals,
+    signals: merged,
   };
   fs.mkdirSync(path.dirname(outputFile), { recursive: true });
   fs.writeFileSync(outputFile, JSON.stringify(signalsFile, null, 2));
-  console.log(`解析完成，共 ${signals.length} 条开仓信号 → ${outputFile}`);
+  console.log(`解析完成，新增 ${signals.length} 条开仓信号，累计 ${merged.length} 条 → ${outputFile}`);
+  const tpTimeCount = merged.filter((s) => s.tpTime).length;
+  const closeTimeCount = merged.filter((s) => s.closeTime).length;
+  console.log(`其中「回复+附图」标记 tpTime ${tpTimeCount} 条，「手动平仓」标记 closeTime ${closeTimeCount} 条`);
 
   const pad = (s: string, n: number) => String(s).padEnd(n);
-  console.log(`\n  ${pad('No', 4)} ${pad('时间', 22)} ${pad('方向', 6)} ${pad('类型', 8)} ${pad('入场区间', 16)} ${pad('TP1', 10)} ${pad('TP2', 10)} ${pad('SL', 10)}`);
+  console.log(`\n  ${pad('No', 4)} ${pad('时间', 22)} ${pad('方向', 6)} ${pad('类型', 8)} ${pad('入场区间', 16)} ${pad('TP1', 10)} ${pad('TP2', 10)} ${pad('SL', 10)} ${pad('TP时间', 22)} ${pad('平仓时间', 22)}`);
   for (const s of signals) {
     console.log(
       `${s.id.toString().padEnd(4)} `.padStart(6) + `${s.timestamp.slice(0, 19).padEnd(22)} ${s.side.toUpperCase().padEnd(6)} ` +
         `${s.lotLabel.padEnd(8)} ${`${s.entryZone[0]}-${s.entryZone[1]}`.padEnd(16)} ` +
-        `${s.tp1 ?? '-'}${' '.repeat(9)} ${s.tp2 ?? '-'}${' '.repeat(9)} ${s.sl ?? '-'}`,
+        `${s.tp1 ?? '-'}${' '.repeat(9)} ${s.tp2 ?? '-'}${' '.repeat(9)} ${s.sl ?? '-'}${' '.repeat(9)} ${s.tpTime ? s.tpTime.slice(0, 19) : '-'}${' '.repeat(6)} ${s.closeTime ? s.closeTime.slice(0, 19) : '-'}`,
     );
   }
 }

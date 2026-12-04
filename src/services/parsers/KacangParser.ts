@@ -7,6 +7,8 @@
  *   * Layer 1 市价入场；
  *   * Layer 2 限价入场，限价置于入场区间另一端。
  * - 回复/播报消息（Discord 中文 locale 的 "回复:" 前缀）一律忽略，不产生新开仓。
+ * - 加倍（加大仓位）：消息中出现加倍标记（double lot / double lot size / dbl / 2x / x2）时，
+ *   记 riskMultiplier=2，供回测按双倍手数放大仓位（normal=1）。
  * - 缺少方向、入场区间、TP1 或 SL 的消息不是完整开仓信号：若符合「截断信号」特征
  *   （仅保留方向 + "@ 入场价"，TP/SL 缺失），用历史完整信号的均值距离反推补全缺失的
  *   TP1/TP2/SL，并打 warning 日志（sourceType='text_inferred'）；否则忽略。
@@ -31,6 +33,10 @@ const REPLY_PATTERN = /^回复:|^>\s/m;
 // 入场区间分隔符：兼容 `-`、连字号、长破折号等写法
 const ZONE_RANGE_PATTERN = /@\s*([\d.]+)\s*[-–—]\s*([\d.]+)/;
 const ZONE_SINGLE_PATTERN = /@\s*([\d.]+)/;
+
+// 加倍（加大仓位）标记：Kacang 会用 double lot / double lot size / double lott 等写法宣告加倍，
+// 兼容大小写与常见变体（dbl / 2x / x2）。命中即记 riskMultiplier=2，供回测放大仓位。
+const DOUBLE_MARKER_PATTERN = /\b(?:double|dbl)\b|\b2x\b|\bx2\b/i;
 
 // 让点（由回测工具在回测阶段按多空方向应用；解析阶段保留信号原始值）
 export const TP_SLIPPAGE = 5.5;
@@ -91,8 +97,9 @@ export class KacangParser implements IStrategyParser {
     else if (/\bbuy\b/.test(header)) side = 'buy';
     if (!side) return null;
 
-    // 手数标签：header 含 double 记双倍手数
-    const isDouble = /\bdouble\b/.test(header);
+    // 手数标签：消息含加倍标记（double lot / double lot size / dbl / 2x 等）记双倍手数，
+    // 扫描整条消息而非仅首行，避免标记写在非首行时漏识别。
+    const isDouble = DOUBLE_MARKER_PATTERN.test(content);
 
     // ── 入场区间 ──
     let entryLine = '';
