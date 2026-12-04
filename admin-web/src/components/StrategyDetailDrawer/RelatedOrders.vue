@@ -25,8 +25,8 @@
       </div>
       <div class="order-status">
         <el-tag :type="statusTagType(order)" size="small">{{ order.lifecycleStatus || order.status }}</el-tag>
-        <div v-if="order.realizedPnl != null" class="pnl" :class="order.realizedPnl >= 0 ? 'positive' : 'negative'">
-          {{ order.realizedPnl >= 0 ? '+' : '' }}{{ (order.realizedPnl * 100).toFixed(1) }}%
+        <div v-if="order.realizedPnl != null" class="pnl" :class="Number(order.realizedPnl) >= 0 ? 'positive' : 'negative'">
+          {{ formatRealizedPnl(order.realizedPnl) }}
         </div>
       </div>
     </div>
@@ -56,6 +56,17 @@ function statusTagType(order: RelatedOrder): string {
   const color = statusColor(order);
   const map: Record<string, string> = { success: 'success', warning: 'warning', danger: 'danger' };
   return map[color] || 'info';
+}
+
+/**
+ * 已实现盈亏是 USDT 金额，不是比例。
+ * 之前这里写成 realizedPnl * 100 + '%'，导致 +39.72 被显示成 +3972.0%。
+ */
+function formatRealizedPnl(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '-';
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value);
+  return `${num >= 0 ? '+' : ''}${num.toFixed(4)} USDT`;
 }
 </script>
 
