@@ -1,6 +1,7 @@
 import { Transaction } from 'sequelize';
 import logger from '../utils/logger';
 import { Order, StrategyPosition } from '../models';
+import { closeStrategyPositionsForCancelledOrder } from './StrategyPositionLifecycle';
 
 interface WsOrderEvent {
   type: 'order_update';
@@ -167,6 +168,8 @@ export class OrderPersistenceHandler {
     } else if (status === 'cancelled') {
       await order.update({ status: 'cancelled', lifecycleStatus: 'CLOSED' });
       logger.info(`[OrderPersistenceHandler] Order ${order.id} cancelled`);
+      // 成交前撤销：回收 strategy_positions，避免残留 OPEN 的幽灵仓位
+      await closeStrategyPositionsForCancelledOrder(order, 'exchange_order_cancelled');
     }
   }
 }

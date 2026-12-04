@@ -24,6 +24,7 @@ import auditService from '../AuditService';
 import logger, { formatError, buildLogContextFromOrder, logContext } from '../../utils/logger';
 import { ProtectionPipeline } from '../ProtectionPipeline';
 import { extractLinkedOrderIdFromText, parseTpOrdersJson } from '../../utils/orderText';
+import { closeStrategyPositionsForCancelledOrder } from '../StrategyPositionLifecycle';
 
 export class GateIOOrderPersistenceHandler {
   public orderModel = Order;
@@ -346,6 +347,8 @@ export class GateIOOrderPersistenceHandler {
         dbOrder.status = 'cancelled';
         await dbOrder.save();
         await auditService.logByExchangeOrderId(orderId, 'ORDER_CANCELLED_WS', { text: rawOrder.text });
+        // 成交前撤销：回收 strategy_positions，避免残留 OPEN 的幽灵仓位
+        await closeStrategyPositionsForCancelledOrder(dbOrder, 'exchange_order_cancelled');
       }
     } catch (err) {
       logger.error('Order cancelled handling failed', formatError(err, { orderId }));

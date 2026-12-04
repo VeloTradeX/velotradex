@@ -8,6 +8,7 @@ import { ParsedStrategy, StrategyRiskConfig } from '../parsers/types';
 import { ExecutorServices, summarizeParsedForDebug } from './deps';
 import { ClosePositionService } from './ClosePositionService';
 import { PendingEntryService } from './PendingEntryService';
+import { closeStrategyPositionsForCancelledOrder } from '../StrategyPositionLifecycle';
 
 const debugOrderUpdate = createNamedStageDebug('order', 'update');
 const debugOrderCancel = createNamedStageDebug('order', 'cancel');
@@ -1042,6 +1043,10 @@ export class UpdateOrderService {
       order.lifecycleStatus = 'CLOSED';
       if (strategyId) this.services.orderPersistenceHandler.updateRelatedMessages(order, strategyId);
       await order.save();
+      if (success) {
+          // 成交前撤销：回收 strategy_positions，避免残留 OPEN 的幽灵仓位
+          await closeStrategyPositionsForCancelledOrder(order, reason);
+      }
       if (strategyId) {
           await this.services.auditService.log(strategyId, 'ORDER_CLOSED_CANCEL', { orderId: order.id, reason }, undefined, 'CLOSED');
       }
@@ -1077,6 +1082,10 @@ export class UpdateOrderService {
           orderRecord.lifecycleStatus = 'CLOSED';
           if (strategyId) this.services.orderPersistenceHandler.updateRelatedMessages(orderRecord, strategyId);
           await orderRecord.save();
+          if (success) {
+              // 成交前撤销：回收 strategy_positions，避免残留 OPEN 的幽灵仓位
+              await closeStrategyPositionsForCancelledOrder(orderRecord, 'explicit_order_id_cancel');
+          }
           if (strategyId) await this.services.auditService.log(strategyId, 'ORDER_CLOSED_CANCEL', { orderId: orderRecord.id }, undefined, 'CLOSED');
       }
 
@@ -1220,6 +1229,10 @@ export class UpdateOrderService {
     scopedOrder.lifecycleStatus = success ? 'CLOSED' : 'FAILED';
     if (strategyId) this.services.orderPersistenceHandler.updateRelatedMessages(scopedOrder, strategyId);
     await scopedOrder.save();
+    if (success) {
+        // 成交前撤销：回收 strategy_positions，避免残留 OPEN 的幽灵仓位
+        await closeStrategyPositionsForCancelledOrder(scopedOrder, 'scoped_symbol_cancel');
+    }
     if (strategyId && success) {
       await this.services.auditService.log(strategyId, 'ORDER_CLOSED_CANCEL', { orderId: scopedOrder.id }, undefined, 'CLOSED');
     }

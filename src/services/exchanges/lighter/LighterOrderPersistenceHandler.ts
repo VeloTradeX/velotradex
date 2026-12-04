@@ -6,6 +6,7 @@
  */
 
 import { Order, StrategyPosition, PendingProtection } from '../../../models';
+import { closeStrategyPositionsForCancelledOrder } from '../../StrategyPositionLifecycle';
 import LighterClientOrderIndex from '../../../models/LighterClientOrderIndex';
 import LighterTxJournal from '../../../models/LighterTxJournal';
 import auditService from '../../AuditService';
@@ -258,6 +259,8 @@ export class LighterOrderPersistenceHandler {
     await auditService.logByExchangeOrderId(orderId, 'ORDER_CANCELLED_WS', {
       text: rawText, amount: result.amount,
     });
+    // 成交前撤销：回收 strategy_positions，避免残留 OPEN 的幽灵仓位
+    await closeStrategyPositionsForCancelledOrder(dbOrder, 'exchange_order_cancelled');
   }
 
   private async findDbOrder(orderId: string, text?: string): Promise<Order | null> {
