@@ -59,3 +59,7 @@ debug_logs/
 
 # 部署脚本（含服务器主机信息，防止误提交）
 admin-web/sync.sh
+
+# local scratch / machine-specific
+.work/
+.ssh_known_hosts
