@@ -235,19 +235,25 @@ class ExchangeInstanceManager {
                 exchange = new GateIOExchange(exchangeConfig);
             } else if (instanceModel.type === 'virtual_gate') {
                 const fillHandler = new VirtualExchangeFillHandler();
-                exchange = new VirtualGateExchange(
+                const virtualExchange = new VirtualGateExchange(
                   exchangeConfig as any,
                   this.marketDataHub,
                   fillHandler.handleProtectionFill.bind(fillHandler),
                 );
+                // 订单级 PnL 使用与撮合引擎完全一致的合约乘数
+                fillHandler.setMultiplierResolver((symbol) => virtualExchange.getContractMultiplier(symbol));
+                exchange = virtualExchange;
             } else if (instanceModel.type === 'virtual_gate_tradfi') {
                 // 虚拟 Gate TradFi：虚拟撮合，行情源自 Gate TradFi（共用 tradFiHub）
                 const fillHandler = new VirtualExchangeFillHandler();
-                exchange = new VirtualGateTradFiExchange(
+                const virtualExchange = new VirtualGateTradFiExchange(
                   exchangeConfig as any,
                   this.virtualTradFiHub,
                   fillHandler.handleProtectionFill.bind(fillHandler),
                 );
+                // 订单级 PnL 使用与撮合引擎完全一致的合约乘数
+                fillHandler.setMultiplierResolver((symbol) => virtualExchange.getContractMultiplier(symbol));
+                exchange = virtualExchange;
             } else if (instanceModel.type === 'lighter') {
                 exchange = new LighterExchange(exchangeConfig);
             } else if (instanceModel.type === 'gate_tradfi' || instanceModel.type === 'gate_cfd') {

@@ -219,14 +219,121 @@ describe('VirtualExchangeFillHandler', () => {
       }));
     });
 
-    it('does not match non-position-level SL text', async () => {
+    it('does not match unknown non-position-level text', async () => {
       const info = makeFillInfo({
-        text: 'close-position',
+        text: 'some-unknown-text',
         orderRole: 'close',
       });
       await handler.handleProtectionFill(info);
 
       expect(Order.findAll).not.toHaveBeenCalled();
+    });
+
+    it('closes all orders for a full close-position and allocates PnL pro-rata', async () => {
+      const order1 = {
+        id: 711, symbol: 'XAU_USDT', side: 'buy', lifecycleStatus: 'OPEN',
+        filledPrice: '4156.16', filledAmount: '0.01', price: '4156.16', amount: '0.01',
+        update: jest.fn(),
+      };
+      const order2 = {
+        id: 712, symbol: 'XAU_USDT', side: 'buy', lifecycleStatus: 'OPEN',
+        filledPrice: '4182.17', filledAmount: '0.02', price: '4182.17', amount: '0.02',
+        update: jest.fn(),
+      };
+      Order.findAll.mockResolvedValue([order1, order2]);
+
+      const info = makeFillInfo({
+        text: 'close-position',
+        orderRole: 'close',
+        side: 'sell',
+        symbol: 'XAU_USDT',
+        fillPrice: '4160.22',
+        filledAmount: '0.03',
+        realizedPnl: -30,
+      });
+      await handler.handleProtectionFill(info);
+
+      expect(order1.update).toHaveBeenCalledWith(expect.objectContaining({ realizedPnl: '-10.0000' }));
+      expect(order2.update).toHaveBeenCalledWith(expect.objectContaining({ realizedPnl: '-20.0000' }));
+    });
+
+    it('leaves orders untouched for a partial close-position', async () => {
+      const order = {
+        id: 713, symbol: 'XAU_USDT', side: 'buy', lifecycleStatus: 'OPEN',
+        filledPrice: '4156.16', filledAmount: '0.03', price: '4156.16', amount: '0.03',
+        update: jest.fn(),
+      };
+      Order.findAll.mockResolvedValue([order]);
+
+      const info = makeFillInfo({
+        text: 'close-position',
+        orderRole: 'close',
+        side: 'sell',
+        symbol: 'XAU_USDT',
+        fillPrice: '4160.22',
+        filledAmount: '0.01',
+        realizedPnl: -10,
+      });
+      await handler.handleProtectionFill(info);
+
+      expect(order.update).not.toHaveBeenCalled();
+    });
+
+    it('allocates position-level SL PnL pro-rata across orders', async () => {
+      const order1 = {
+        id: 701, symbol: 'XAU_USDT', side: 'buy', lifecycleStatus: 'OPEN',
+        filledPrice: '4156.16', filledAmount: '0.01', price: '4156.16', amount: '0.01',
+        update: jest.fn(),
+      };
+      const order2 = {
+        id: 702, symbol: 'XAU_USDT', side: 'buy', lifecycleStatus: 'OPEN',
+        filledPrice: '4182.17', filledAmount: '0.02', price: '4182.17', amount: '0.02',
+        update: jest.fn(),
+      };
+      // 第一次按 activeStopLossId 查不到，第二次按 symbol+side 命中两单
+      Order.findAll.mockResolvedValueOnce([]).mockResolvedValueOnce([order1, order2]);
+
+      const info = makeFillInfo({
+        text: 't-sl-pos-XAU_USDT-buy',
+        orderRole: 'sl',
+        side: 'buy',
+        symbol: 'XAU_USDT',
+        fillPrice: '4160.22',
+        filledAmount: '0.03',
+        realizedPnl: -30,
+      });
+      await handler.handleProtectionFill(info);
+
+      // 0.01/0.03 与 0.02/0.03 分摊 -30 => -10 与 -20
+      expect(order1.update).toHaveBeenCalledWith(expect.objectContaining({ realizedPnl: '-10.0000' }));
+      expect(order2.update).toHaveBeenCalledWith(expect.objectContaining({ realizedPnl: '-20.0000' }));
+      expect(Order.findAll).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ symbol: 'XAU_USDT', side: 'buy' }),
+      }));
+    });
+
+    it('uses injected multiplier resolver for order-level PnL', async () => {
+      handler.setMultiplierResolver(() => 100);
+      const order = {
+        id: 703, symbol: 'XAU_USDT', side: 'buy', lifecycleStatus: 'OPEN',
+        filledPrice: '4156.16', filledAmount: '0.01', price: '4156.16', amount: '0.01',
+        update: jest.fn(),
+      };
+      Order.findAll.mockResolvedValue([order]);
+
+      const info = makeFillInfo({
+        text: 't-sl-pos-XAU_USDT-buy',
+        orderRole: 'sl',
+        symbol: 'XAU_USDT',
+        side: 'buy',
+        fillPrice: '4138.40',
+      });
+      await handler.handleProtectionFill(info);
+
+      // (4138.40 - 4156.16) * 0.01 * 100 = -17.76
+      expect(order.update).toHaveBeenCalledWith(expect.objectContaining({
+        realizedPnl: '-17.7600',
+      }));
     });
   });
 

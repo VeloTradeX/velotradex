@@ -430,6 +430,14 @@ export class VirtualGateExchange implements IExchange {
     return `vo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  /**
+   * 对外暴露合约乘数，供 VirtualExchangeFillHandler 等消费方复用，
+   * 保证「订单级 PnL」与「撮合引擎/账户级 PnL」使用同一套乘数。
+   */
+  public getContractMultiplier(symbol: string): number {
+    return this.getMultiplier(symbol);
+  }
+
   private getMultiplier(symbol: string): number {
     const market = this.getMarketMap().get(normalizeSymbolCase(symbol));
     const marketMultiplier = Number(market?.multiplier);
