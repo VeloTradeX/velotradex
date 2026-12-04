@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="890" viewBox="0 0 1440 890" role="img" aria-label="VeloTradeX 整体架构与信号流">
+<title>VeloTradeX 整体架构与信号流</title>
+<desc>信号源经 Redis Pub/Sub 进入 VeloTradeX：路由、解析、风控、执行、保护，最终落到交易所；数据、管理面板、审计与 Webhook 构成可观测层。</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#A8B6C8"/></marker>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#FAFBFD"/></linearGradient>
+</defs>
+<rect width="1440" height="890" fill="url(#bg)"/>
+<text x="50" y="52" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="27" fill="#0F172A" font-weight="700" text-anchor="start">VeloTradeX 整体架构与信号流</text>
+<text x="50" y="82" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="13.5" fill="#64748B" font-weight="400" text-anchor="start">从一条信号到一个真实订单：路由 → 解析 → 风控 → 执行 → 保护，全链路可追溯、可模拟、可回放</text>
+<rect x="1319" y="30" width="71" height="26" rx="13" fill="#059669" fill-opacity="0.08" stroke="#059669" stroke-opacity="0.25"/>
+<text x="1354.5" y="47.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.5" fill="#059669" font-weight="600" text-anchor="middle">虚拟盘先行</text>
+<rect x="1238" y="30" width="71" height="26" rx="13" fill="#7C3AED" fill-opacity="0.08" stroke="#7C3AED" stroke-opacity="0.25"/>
+<text x="1273.5" y="47.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.5" fill="#7C3AED" font-weight="600" text-anchor="middle">AI 解析</text>
+<rect x="1166" y="30" width="62" height="26" rx="13" fill="#2563EB" fill-opacity="0.08" stroke="#2563EB" stroke-opacity="0.25"/>
+<text x="1197.0" y="47.5" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.5" fill="#2563EB" font-weight="600" text-anchor="middle">多交易所</text>
+<rect x="50" y="118" width="212" height="624" rx="16" fill="#FFFCF6" stroke="#F4DEBE" stroke-width="1.2" stroke-dasharray="7 6"/>
+<text x="70" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#B45309" font-weight="700" text-anchor="start">① 信号源</text>
+<text x="70" y="168" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#C08A5A" font-weight="400" text-anchor="start">你自有的渠道 / 程序</text>
+<rect x="66" y="196" width="180" height="126" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="66" y="206" width="4" height="106" rx="2" fill="#F59E0B"/>
+<text x="88" y="226" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">交易信号频道</text>
+<text x="88" y="248" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">Telegram / Discord</text>
+<text x="88" y="266" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">人工喊单 · 社区信号</text>
+<text x="88" y="284" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">含图表截图也能识别</text>
+<rect x="66" y="348" width="180" height="126" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="66" y="358" width="4" height="106" rx="2" fill="#F59E0B"/>
+<text x="88" y="378" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">自有策略程序</text>
+<text x="88" y="400" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">脚本 / 量化 / 机器人</text>
+<text x="88" y="418" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">发布 JSON 即可接入</text>
+<text x="88" y="436" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">频道 ID 决定走哪条路由</text>
+<rect x="66" y="500" width="180" height="126" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="66" y="510" width="4" height="106" rx="2" fill="#F59E0B"/>
+<text x="88" y="530" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">HTTP 投递</text>
+<text x="88" y="552" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">POST /api/message/send</text>
+<text x="88" y="570" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">需登录态，内部转 PUBLISH</text>
+<text x="88" y="588" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">方便自建前端直接接入</text>
+<text x="66" y="664" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.2" fill="#B45309" font-weight="600" text-anchor="start">⚠ 本系统不提供任何信号</text>
+<text x="66" y="682" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#C08A5A" font-weight="400" text-anchor="start">只负责解析与执行；</text>
+<text x="66" y="698" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#C08A5A" font-weight="400" text-anchor="start">信号来源须自行合规。</text>
+<rect x="288" y="118" width="200" height="624" rx="16" fill="#F6FCF9" stroke="#C3E8D6" stroke-width="1.2" stroke-dasharray="7 6"/>
+<text x="306" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#047857" font-weight="700" text-anchor="start">② 消息总线</text>
+<rect x="302" y="232" width="170" height="236" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<text x="318" y="262" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">Redis</text>
+<text x="318" y="282" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="13" fill="#047857" font-weight="600" text-anchor="start">Pub/Sub</text>
+<line x1="318" y1="298" x2="456" y2="298" stroke="#E2E8F0" stroke-width="1"/>
+<text x="318" y="320" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.5" fill="#94A3B8" font-weight="400" text-anchor="start">频道</text>
+<text x="318" y="338" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#0F172A" font-weight="600" text-anchor="start">discord:msg</text>
+<text x="318" y="368" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.5" fill="#94A3B8" font-weight="400" text-anchor="start">载荷</text>
+<text x="318" y="386" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11.5" fill="#334155" font-weight="400" text-anchor="start">channel_id</text>
+<text x="318" y="402" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11.5" fill="#334155" font-weight="400" text-anchor="start">content</text>
+<text x="318" y="418" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11.5" fill="#334155" font-weight="400" text-anchor="start">id / ts</text>
+<text x="318" y="448" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.5" fill="#B45309" font-weight="400" text-anchor="start">离线不补发</text>
+<text x="306" y="506" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#047857" font-weight="600" text-anchor="start">接入三步</text>
+<text x="306" y="528" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.8" fill="#3F7F68" font-weight="400" text-anchor="start">① 发布一条 JSON 消息</text>
+<text x="306" y="548" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.8" fill="#3F7F68" font-weight="400" text-anchor="start">② 引擎订阅并分发</text>
+<text x="306" y="568" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.8" fill="#3F7F68" font-weight="400" text-anchor="start">③ 命中路由后执行</text>
+<line x1="262" y1="330" x2="286" y2="330" stroke="#A8B6C8" stroke-width="1.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="488" y1="330" x2="508" y2="330" stroke="#A8B6C8" stroke-width="1.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="510" y="118" width="480" height="624" rx="16" fill="#F7F8FF" stroke="#CBD3F5" stroke-width="1.2"/>
+<text x="528" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#4338CA" font-weight="700" text-anchor="start">③ VeloTradeX 执行引擎</text>
+<text x="972" y="148" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="10.5" fill="#8A8FC4" font-weight="500" text-anchor="end">Node.js / TypeScript</text>
+<rect x="526" y="170" width="448" height="84" rx="12" fill="#FFFFFF" stroke="#E0E4F5" stroke-width="1.2"/>
+<rect x="526" y="180" width="4" height="64" rx="2" fill="#4F46E5"/>
+<circle cx="556" cy="212.0" r="13" fill="#4F46E5" fill-opacity="0.12"/>
+<circle cx="556" cy="212.0" r="13" fill="none" stroke="#4F46E5" stroke-opacity="0.35"/>
+<text x="556" y="216.6" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#4F46E5" font-weight="700" text-anchor="middle">1</text>
+<text x="580" y="200" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14.6" fill="#0F172A" font-weight="600" text-anchor="start">信号路由 · RoutingService</text>
+<text x="580" y="223" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">按 channel_id 匹配路由：解析器 / 交易所实例 / 白名单</text>
+<text x="580" y="241" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">路由级风控与 aiMode；未命中直接丢弃，不落单</text>
+<rect x="526" y="270" width="448" height="84" rx="12" fill="#FFFFFF" stroke="#E0E4F5" stroke-width="1.2"/>
+<rect x="526" y="280" width="4" height="64" rx="2" fill="#7C3AED"/>
+<circle cx="556" cy="312.0" r="13" fill="#7C3AED" fill-opacity="0.12"/>
+<circle cx="556" cy="312.0" r="13" fill="none" stroke="#7C3AED" stroke-opacity="0.35"/>
+<text x="556" y="316.6" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#7C3AED" font-weight="700" text-anchor="middle">2</text>
+<text x="580" y="300" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14.6" fill="#0F172A" font-weight="600" text-anchor="start">信号解析 · 7 个内置 Parser</text>
+<text x="580" y="323" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">程序文本 / AI 文本 / AI 视觉（图表截图识别）</text>
+<text x="580" y="341" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">统一 IStrategyParser 接口，接入新信号源只加解析器</text>
+<rect x="526" y="370" width="448" height="84" rx="12" fill="#FFFFFF" stroke="#E0E4F5" stroke-width="1.2"/>
+<rect x="526" y="380" width="4" height="64" rx="2" fill="#D97706"/>
+<circle cx="556" cy="412.0" r="13" fill="#D97706" fill-opacity="0.12"/>
+<circle cx="556" cy="412.0" r="13" fill="none" stroke="#D97706" stroke-opacity="0.35"/>
+<text x="556" y="416.6" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#D97706" font-weight="700" text-anchor="middle">3</text>
+<text x="580" y="400" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14.6" fill="#0F172A" font-weight="600" text-anchor="start">风控与幂等 · Risk Guard</text>
+<text x="580" y="423" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">反向开仓防护 · 仓位校验 · 策略去重 · 杠杆校验</text>
+<text x="580" y="441" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">分批止盈 / 入场点选择 / 止损合法性检查</text>
+<rect x="526" y="470" width="448" height="84" rx="12" fill="#FFFFFF" stroke="#E0E4F5" stroke-width="1.2"/>
+<rect x="526" y="480" width="4" height="64" rx="2" fill="#2563EB"/>
+<circle cx="556" cy="512.0" r="13" fill="#2563EB" fill-opacity="0.12"/>
+<circle cx="556" cy="512.0" r="13" fill="none" stroke="#2563EB" stroke-opacity="0.35"/>
+<text x="556" y="516.6" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#2563EB" font-weight="700" text-anchor="middle">4</text>
+<text x="580" y="500" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14.6" fill="#0F172A" font-weight="600" text-anchor="start">交易执行 · TradeExecutor</text>
+<text x="580" y="523" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">开仓 / 平仓 / 改单 / 撤单，事务化落库与重试</text>
+<text x="580" y="541" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">私有 WebSocket 毫秒下单 + REST 稳定止盈止损</text>
+<rect x="526" y="570" width="448" height="84" rx="12" fill="#FFFFFF" stroke="#E0E4F5" stroke-width="1.2"/>
+<rect x="526" y="580" width="4" height="64" rx="2" fill="#059669"/>
+<circle cx="556" cy="612.0" r="13" fill="#059669" fill-opacity="0.12"/>
+<circle cx="556" cy="612.0" r="13" fill="none" stroke="#059669" stroke-opacity="0.35"/>
+<text x="556" y="616.6" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="12.5" fill="#059669" font-weight="700" text-anchor="middle">5</text>
+<text x="580" y="600" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14.6" fill="#0F172A" font-weight="600" text-anchor="start">保护与自愈 · Protection</text>
+<text x="580" y="623" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">止盈止损管线 · 软止损监控 · 断线重连对账</text>
+<text x="580" y="641" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12" fill="#64748B" font-weight="400" text-anchor="start">启动 / 崩溃后自动恢复订单与仓位，杜绝裸奔</text>
+<rect x="564.0" y="680" width="372" height="30" rx="15" fill="#EEF0FF" stroke="#CBD3F5" stroke-dasharray="5 4"/>
+<text x="750.0" y="700" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.5" fill="#4338CA" font-weight="600" text-anchor="middle">Trace ID 贯穿：信号 → 解析 → 订单 → 持仓 → 审计</text>
+<rect x="1038" y="118" width="352" height="624" rx="16" fill="#F6F9FF" stroke="#C6D8F5" stroke-width="1.2" stroke-dasharray="7 6"/>
+<text x="1056" y="148" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#1D4ED8" font-weight="700" text-anchor="start">④ 交易所 / 撮合</text>
+<rect x="1054" y="168" width="320" height="100" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="1054" y="178" width="4" height="80" rx="2" fill="#2563EB"/>
+<text x="1076" y="198" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">Gate.io 永续合约</text>
+<text x="1076" y="220" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">USDT 本位加密合约 · WS + REST</text>
+<text x="1076" y="238" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">testnet / real 一键切换</text>
+<text x="1360" y="198" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11" fill="#94A3B8" font-weight="500" text-anchor="end">gate</text>
+<rect x="1054" y="280" width="320" height="100" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="1054" y="290" width="4" height="80" rx="2" fill="#0EA5E9"/>
+<text x="1076" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">Gate TradFi（CFD）</text>
+<text x="1076" y="332" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">黄金 / 指数 · 一单一仓模型</text>
+<text x="1076" y="350" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">多档止盈分腿建仓，失败回滚</text>
+<text x="1360" y="310" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11" fill="#94A3B8" font-weight="500" text-anchor="end">gate_tradfi</text>
+<rect x="1054" y="392" width="320" height="100" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="1054" y="402" width="4" height="80" rx="2" fill="#6366F1"/>
+<text x="1076" y="422" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">Lighter（zk L2 DEX）</text>
+<text x="1076" y="444" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">永续 DEX · 本地签名下单</text>
+<text x="1076" y="462" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">Go 签名工具编译后挂载</text>
+<text x="1360" y="422" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11" fill="#94A3B8" font-weight="500" text-anchor="end">lighter</text>
+<rect x="1054" y="504" width="320" height="100" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<rect x="1054" y="514" width="4" height="80" rx="2" fill="#059669"/>
+<text x="1076" y="534" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="15.5" fill="#0F172A" font-weight="600" text-anchor="start">虚拟交易所（模拟盘）</text>
+<text x="1076" y="556" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">真实行情 + 本地撮合</text>
+<text x="1076" y="574" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.2" fill="#64748B" font-weight="400" text-anchor="start">零资金零密钥，长期验证策略</text>
+<text x="1360" y="534" font-family="'SF Mono','JetBrains Mono',Menlo,Consolas,monospace" font-size="11" fill="#94A3B8" font-weight="500" text-anchor="end">virtual_*</text>
+<rect x="1054" y="626" width="320" height="96" rx="12" fill="#FFFFFF" stroke="#C6D8F5" stroke-width="1.2" stroke-dasharray="5 5"/>
+<text x="1076" y="656" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14" fill="#1D4ED8" font-weight="600" text-anchor="start">公共行情 · Market Data</text>
+<text x="1076" y="678" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.6" fill="#64748B" font-weight="400" text-anchor="start">Gate 公共 WS / TradFi Ticker</text>
+<text x="1076" y="696" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11.6" fill="#64748B" font-weight="400" text-anchor="start">驱动虚拟撮合与保护单触发</text>
+<line x1="992" y1="320" x2="1036" y2="320" stroke="#A8B6C8" stroke-width="1.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="1014" y="296" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.2" fill="#64748B" font-weight="500" text-anchor="middle">下单</text>
+<text x="1014" y="310" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.2" fill="#64748B" font-weight="500" text-anchor="middle">查仓</text>
+<line x1="1036" y1="440" x2="992" y2="440" stroke="#A8B6C8" stroke-width="1.6" stroke-linecap="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<text x="1014" y="462" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.2" fill="#64748B" font-weight="500" text-anchor="middle">成交</text>
+<text x="1014" y="476" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.2" fill="#64748B" font-weight="500" text-anchor="middle">回报</text>
+<rect x="50" y="774" width="1340" height="100" rx="16" fill="#F8FAFC" stroke="#D8E0EA" stroke-width="1.2"/>
+<text x="70" y="800" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="14" fill="#334155" font-weight="700" text-anchor="start">⑤ 数据 · 面板 · 通知</text>
+<rect x="70" y="814" width="310" height="48" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<circle cx="88" cy="838" r="4" fill="#475569"/>
+<text x="102" y="835" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.6" fill="#0F172A" font-weight="600" text-anchor="start">SQLite 数据层</text>
+<text x="102" y="852" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#64748B" font-weight="400" text-anchor="start">策略 · 订单 · 持仓 · 虚拟账户 · 审计</text>
+<rect x="400" y="814" width="310" height="48" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<circle cx="418" cy="838" r="4" fill="#2563EB"/>
+<text x="432" y="835" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.6" fill="#0F172A" font-weight="600" text-anchor="start">Vue 3 管理面板</text>
+<text x="432" y="852" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#64748B" font-weight="400" text-anchor="start">仪表盘 · 路由/风控配置 · 订单 · 回测</text>
+<rect x="730" y="814" width="310" height="48" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<circle cx="748" cy="838" r="4" fill="#7C3AED"/>
+<text x="762" y="835" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.6" fill="#0F172A" font-weight="600" text-anchor="start">审计与全链路 Trace</text>
+<text x="762" y="852" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#64748B" font-weight="400" text-anchor="start">原始信号 → 解析结果 → 下单/持仓 可核对</text>
+<rect x="1060" y="814" width="310" height="48" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+<circle cx="1078" cy="838" r="4" fill="#059669"/>
+<text x="1092" y="835" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="12.6" fill="#0F172A" font-weight="600" text-anchor="start">Webhook 通知</text>
+<text x="1092" y="852" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="11" fill="#64748B" font-weight="400" text-anchor="start">成交 / 异常 / 状态变更 实时推送</text>
+<line x1="750" y1="742" x2="750" y2="772" stroke="#A8B6C8" stroke-width="1.6" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="766" y="764" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="10.2" fill="#64748B" font-weight="500" text-anchor="start">落库 · 审计 · 通知</text>
+</svg>
