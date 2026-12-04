@@ -28,6 +28,7 @@ import {
     RISK_NOTE_WINDOW_MS,
     detectStandaloneRiskNote,
     isCancelEntryIntent,
+    isConditionalCancelIntent,
     isCuttingEntryIntent,
     isFullCloseExpectation,
     isOneRManagementPlan,
@@ -1094,6 +1095,21 @@ export class RaizexbtParser implements IStrategyParser {
                 planClosePercentage: 50,
             };
             addStep({ name: 'deterministic_override', rule: 'one_r_management_plan' });
+        }
+
+        // (f) 条件式撤单不是当期指令：等条件成立后由后续消息驱动，解析器不提前撤。
+        // 例："If we tap 59.7k first then remove limit"（2026-12-02 12:53 事故）。
+        if (next.action === 'cancel' && isConditionalCancelIntent(englishText)) {
+            next = {
+                ...next,
+                action: 'ignore',
+                side: undefined,
+                closePercentage: null,
+                closePrice: null,
+                stopLoss: null,
+                targets: [],
+            };
+            addStep({ name: 'deterministic_override', rule: 'conditional_cancel_ignored' });
         }
 
         return next;

@@ -1,6 +1,7 @@
 import {
     detectStandaloneRiskNote,
     isCancelEntryIntent,
+    isConditionalCancelIntent,
     isCuttingEntryIntent,
     isDcaText,
     isExitAtBreakevenIntent,
@@ -134,6 +135,35 @@ describe('RaizexbtRiskRules.management intent detectors', () => {
         expect(isOneRManagementPlan('Can manage your position after 1R accordingly')).toBe(true);
         expect(isOneRManagementPlan('manage after 1R')).toBe(true);
         expect(isOneRManagementPlan('Holding fully')).toBe(false);
+    });
+
+    it('detects conditional cancel wording (不应当场撤单)', () => {
+        const positives = [
+            'If we tap 59.7k first then remove limit',
+            'if price taps 59700 remove the limit',
+            'When we get there, cancel the order',
+            'once we tap 60k, pull the limit',
+            '如果先触及 5.97 万美元，那就撤掉限价单。',
+            '若先到 59700 则取消挂单',
+            'Remove the limit if we tap 59.7k first',
+            'If we tap 59.7k first, the limit gets removed',
+        ];
+        for (const text of positives) {
+            expect(isConditionalCancelIntent(text)).toBe(true);
+        }
+
+        const negatives = [
+            'remove limit',
+            'No limits for now',
+            'cancel this entry',
+            'no limits for now, will enter manually',
+            'If we tap 59.7k first',
+            'Longed $BTC',
+            '',
+        ];
+        for (const text of negatives) {
+            expect(isConditionalCancelIntent(text)).toBe(false);
+        }
     });
 
     it('detects breakeven-exit wording (浮亏时要用回本限价平仓)', () => {

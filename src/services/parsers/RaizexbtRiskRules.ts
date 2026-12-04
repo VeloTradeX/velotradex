@@ -223,6 +223,29 @@ export function isCancelEntryIntent(text: string): boolean {
     );
 }
 
+/**
+ * 条件式撤单（"if we tap 59.7k first then remove limit" / "如果先触及 5.97 万就撤单"）。
+ *
+ * 这类句子描述的是「未来条件成立后才执行」，不是当期指令。解析器若直接撤单，
+ * 会把仍然有效的挂单提前撤掉（2026-12-02 12:53 的真实事故：价格还没到 5.97 万，
+ * 12:51 挂出的单子在 12:53 就被撤了）。
+ *
+ * 只用于拦截 action=cancel；明确的当期撤单（"remove limit" / "no limits for now"）
+ * 不受影响。
+ */
+export function isConditionalCancelIntent(text: string): boolean {
+    const norm = normalizeRuleText(stripQuotedPrefix(text));
+    if (!norm) return false;
+
+    const hasCondition = /\b(if|when|once|in case|unless|as soon as|after|before)\b/.test(norm)
+        || /(如果|若|一旦|等到|假如|要是)/.test(text);
+    if (!hasCondition) return false;
+
+    const hasCancelVerb = /\b(remov\w*|cancel\w*|kill\w*|delet\w*|pull\w*|drop\w*|take down|no longer)\b/.test(norm)
+        || /(撤|取消)/.test(text);
+    return hasCancelVerb;
+}
+
 /** "cutting/cancel this entry" 语义：未成交 → 撤单；已成交 → 平仓。 */
 export function isCuttingEntryIntent(text: string): boolean {
     const norm = normalizeRuleText(text);
