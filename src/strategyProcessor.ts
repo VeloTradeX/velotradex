@@ -43,12 +43,18 @@ export async function processStrategiesForParser(ctx: ParserStrategiesContext): 
           messageId: message.id,
           contentLength: messageContent.length,
         });
+        // 附件（图片）参与哈希：同一条消息「编辑补图」后正文不变，但语义不同，
+        // 不能当成重复投递丢弃。
+        const messageAttachments = Array.isArray((message as any).attachments)
+          ? (message as any).attachments
+          : [];
         const { isDuplicate } = await idempotencyService.checkMessage(
           channelId,
-          messageContent
+          messageContent,
+          messageAttachments
         );
         if (isDuplicate) {
-          await idempotencyService.logDuplicate(channelId, messageContent, message.id);
+          await idempotencyService.logDuplicate(channelId, messageContent, message.id, messageAttachments);
           logger.info(`Skipping duplicate message ${message.id} from channel ${channelId}`);
           debugStrategy('message duplicate skipped %o', {
             traceId,
@@ -213,7 +219,8 @@ export async function processStrategiesForParser(ctx: ParserStrategiesContext): 
                 channelId,
                 messageContent,
                 message.id ?? null,
-                strategy.id
+                strategy.id,
+                Array.isArray((message as any).attachments) ? (message as any).attachments : []
               );
               debugStrategy('message idempotency key written %o', {
                 strategyId: strategy.id,

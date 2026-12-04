@@ -51,6 +51,82 @@ describe('IdempotencyService', () => {
     });
   });
 
+  it('includes the attachment list in the hash so an image edit is not treated as a duplicate', async () => {
+    mockedIdempotencyKey.findOne.mockResolvedValue(null);
+    const service = new IdempotencyService();
+
+    // Discord 允许“先发文字、再编辑补图”：正文相同，但补图后语义完全不同。
+    await service.checkMessage('channel-1', '$BTC \nlimits', []);
+    await service.checkMessage('channel-1', '$BTC \nlimits', [
+      { id: '1577547600549249115', url: 'https://cdn.discordapp.com/attachments/1/a.jpg?ex=1' },
+    ]);
+
+    const hashes = mockedIdempotencyKey.findOne.mock.calls.map(
+      (call) => (call[0] as any).where.contentHash
+    );
+    expect(hashes).toHaveLength(2);
+    expect(hashes[0]).not.toBe(hashes[1]);
+  });
+
+  it('treats the same attachment as identical even when the CDN signature query changes', async () => {
+    mockedIdempotencyKey.findOne.mockResolvedValue(null);
+    const service = new IdempotencyService();
+
+    await service.checkMessage('channel-1', '$BTC limits', [
+      { id: '1577547600549249115', url: 'https://cdn.discordapp.com/attachments/1/a.jpg?ex=aaa' },
+    ]);
+    await service.checkMessage('channel-1', '$BTC limits', [
+      { id: '1577547600549249115', url: 'https://cdn.discordapp.com/attachments/1/a.jpg?ex=bbb' },
+    ]);
+
+    const hashes = mockedIdempotencyKey.findOne.mock.calls.map(
+      (call) => (call[0] as any).where.contentHash
+    );
+    expect(hashes[0]).toBe(hashes[1]);
+  });
+
+  it('hashes the attachment set order-independently', async () => {
+    mockedIdempotencyKey.findOne.mockResolvedValue(null);
+    const service = new IdempotencyService();
+    const a = { id: '100' };
+    const b = { id: '200' };
+
+    await service.checkMessage('channel-1', 'same', [a, b]);
+    await service.checkMessage('channel-1', 'same', [b, a]);
+
+    const hashes = mockedIdempotencyKey.findOne.mock.calls.map(
+      (call) => (call[0] as any).where.contentHash
+    );
+    expect(hashes[0]).toBe(hashes[1]);
+  });
+
+  it('keeps the content-only hash stable for messages without attachments', async () => {
+    mockedIdempotencyKey.findOne.mockResolvedValue(null);
+    const service = new IdempotencyService();
+
+    await service.checkMessage('channel-1', 'Longed $BTC');
+    await service.checkMessage('channel-1', 'Longed $BTC', []);
+
+    const hashes = mockedIdempotencyKey.findOne.mock.calls.map(
+      (call) => (call[0] as any).where.contentHash
+    );
+    expect(hashes[0]).toBe(hashes[1]);
+  });
+
+  it('uses the same hash for checkMessage and writeKey (read/write symmetry)', async () => {
+    mockedIdempotencyKey.findOne.mockResolvedValue(null);
+    mockedIdempotencyKey.create.mockResolvedValue({} as any);
+    const service = new IdempotencyService();
+    const attachments = [{ id: '42', url: 'https://cdn.discordapp.com/attachments/1/a.jpg?ex=1' }];
+
+    await service.checkMessage('channel-1', '$BTC limits', attachments);
+    await service.writeKey('channel-1', '$BTC limits', 1, 2, attachments);
+
+    const readHash = (mockedIdempotencyKey.findOne.mock.calls[0][0] as any).where.contentHash;
+    const writeHash = (mockedIdempotencyKey.create.mock.calls[0][0] as any).contentHash;
+    expect(writeHash).toBe(readHash);
+  });
+
   it('cleans up keys older than 1 minute', async () => {
     mockedIdempotencyKey.destroy.mockResolvedValue(2 as any);
     const service = new IdempotencyService();
