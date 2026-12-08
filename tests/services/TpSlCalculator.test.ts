@@ -171,6 +171,41 @@ describe('TpSlCalculator', () => {
       expect(result.allocated).toEqual([5]);
     });
 
+    it('无 TP 时按 minEntryRR 兜底（不再固定 1R）', () => {
+      const result = calc.calculate({
+        entryPrice: 100,
+        stopLoss: 95,
+        side: 'buy',
+        targets: [],
+        tpDistribution: [],
+        tpPaddingR: 0,
+        tpOrderType: 'limit',
+        fixedRiskRewardClose: undefined,
+        minEntryRR: 1.2,
+      }, 5, 2, 2);
+
+      // R=5 → 100 + 5*1.2 = 106
+      expect(result.targets).toEqual(['106']);
+      expect(result.fallbackTargets).toBe(true);
+    });
+
+    it('有明确 TP 时不走兜底，并标记 fallbackTargets=false', () => {
+      const result = calc.calculate({
+        entryPrice: 100,
+        stopLoss: 95,
+        side: 'buy',
+        targets: ['108'],
+        tpDistribution: [1],
+        tpPaddingR: 0,
+        tpOrderType: 'limit',
+        fixedRiskRewardClose: undefined,
+        minEntryRR: 1.2,
+      }, 5, 2, 2);
+
+      expect(result.targets).toEqual(['108']);
+      expect(result.fallbackTargets).toBe(false);
+    });
+
     it('R = |entry - stopLoss|', () => {
       const result = calc.calculate({
         entryPrice: 100,

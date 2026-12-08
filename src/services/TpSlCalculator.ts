@@ -9,6 +9,12 @@ export interface TpSlInput {
   tpPaddingR: number;
   tpOrderType?: 'limit' | 'market';
   fixedRiskRewardClose?: number | null;
+  /**
+   * 兜底目标位的最小盈亏比（路由配置的 minEntryRR，默认 1）。
+   * 消息里没有 TP 时用 entry ± R × minEntryRR，而不是固定 1R：
+   * 1R 会低于路由自己声明的最低盈亏比（2026-12-08 10:12 事故：minEntryRR=1.2 却挂了 1R）。
+   */
+  minEntryRR?: number | null;
 }
 
 export interface TpSlResult {
@@ -19,6 +25,8 @@ export interface TpSlResult {
   effectiveEntryPrice: number;
   R: number;
   isLong: boolean;
+  /** targets 为空、用兜底 RR 生成目标位时为 true（后续可用真实图表 TP 覆盖）。 */
+  fallbackTargets: boolean;
 }
 
 export class TpSlCalculator {
@@ -42,12 +50,15 @@ export class TpSlCalculator {
       targets.push(rrPrice.toString());
     }
 
-    // 2. Fallback if still empty — use 1:1 RR as single target
+    // 2. Fallback if still empty — use minEntryRR (至少 1R) 作为单目标
+    let fallbackTargets = false;
     if (targets.length === 0) {
+      const fallbackRR = Math.max(1, Number(input.minEntryRR) || 1);
       const fallbackTarget = isLong
-        ? input.entryPrice + R
-        : input.entryPrice - R;
+        ? input.entryPrice + R * fallbackRR
+        : input.entryPrice - R * fallbackRR;
       targets.push(fallbackTarget.toString());
+      fallbackTargets = true;
     }
 
     // 3. Sort targets: Long → ascending, Short → descending
@@ -116,6 +127,7 @@ export class TpSlCalculator {
       effectiveEntryPrice: input.entryPrice,
       R,
       isLong,
+      fallbackTargets,
     };
   }
 

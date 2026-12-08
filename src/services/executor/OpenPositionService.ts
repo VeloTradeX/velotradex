@@ -1003,6 +1003,8 @@ export class OpenPositionService {
             tpPaddingR,
             tpOrderType: riskConfig.tpOrderType,
             fixedRiskRewardClose: riskConfig.fixedRiskRewardClose,
+            // 消息里没有 TP 时按路由的最低盈亏比兜底（默认 1R），避免 1R 低于 minEntryRR
+            minEntryRR: riskConfig.minEntryRR,
         },
         parseFloat(amount),
         marketInfo.pricePrecision,
@@ -1020,6 +1022,8 @@ export class OpenPositionService {
     logger.info('TP/SL calculated', {
       slPrice: stopLoss, tpTargets: tpResult.targets,
       tpDistribution: riskConfig.tpDistribution,
+      // signal = 来自消息/图表；fallback_min_rr = 消息没有 TP，按 minEntryRR 兜底
+      tpSource: tpResult.fallbackTargets ? 'fallback_min_rr' : 'signal',
     });
 
     // Format prices according to market precision
