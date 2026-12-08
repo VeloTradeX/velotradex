@@ -9,6 +9,7 @@ import { safeStringify } from './utils/json';
 import { createStageDebug } from './utils/debug';
 import { BUILT_IN_AI_PARSERS, extractDiscordMessageText, summarizeParsedStrategy } from './messageHelpers';
 import { executeRouteForStrategy } from './routeExecution';
+import { waitForEditedVersion, registerEditedVersion } from './services/MessageEditSupersede';
 import { nowOrSim } from './backtest/Clock';
 
 const debugStrategy = createStageDebug('strategy');
@@ -177,6 +178,45 @@ export async function processStrategiesForParser(ctx: ParserStrategiesContext): 
               strategyId: strategy.id,
               aiResult: sharedAIResult,
             });
+          }
+
+          // ── 没有 TP 的开仓：先等一等同一条消息的补图版本 ──────────────────
+          // 本频道习惯是「先文字、后编辑补图」，图里才有真实 TP。文字版若立刻下单，
+          // 只能挂兜底 RR；带图版本到达后又会因近似重复被丢弃（2026-12-08 10:24）。
+          // 这里最多等 RAIZEXBT_TP_GRACE_MS（默认 12s），补图版本已执行则放弃本条。
+          const parsedTargets = Array.isArray(parsed.targets)
+            ? parsed.targets.filter((target: any) => Number.isFinite(Number(target)))
+            : [];
+          const incomingMessageId = (parsed as any).raw?.id ?? (message as any).id;
+          // 带图（含 TP）的版本到达：把同一 messageId 仍在等待的“无 TP”版本标记为
+          // superseded，并放行本条（否则它会因近似重复被拦掉，真实 TP 依旧下不去）。
+          if (parsed.action === 'open' && parsedTargets.length > 0) {
+            const supersededOlder = await registerEditedVersion(incomingMessageId, strategy.id);
+            if (supersededOlder) {
+              (parsed as any).allowAddPosition = true;
+              (parsed as any).nearDuplicateGuard = false;
+            }
+          }
+          if (parsed.action === 'open' && parsedTargets.length === 0) {
+            const messageId = incomingMessageId;
+            const superseded = await waitForEditedVersion({
+              messageId,
+              strategyId: strategy.id,
+              symbol: parsed.symbol,
+              side: parsed.side || 'unknown',
+            });
+            if (superseded) {
+              strategy.status = 'filtered';
+              strategy.routes = safeStringify([]);
+              await strategy.save();
+              await auditService.log(strategy.id, 'SUPERSEDED_BY_EDITED_MESSAGE', {
+                messageId: messageId ?? null,
+                symbol: parsed.symbol,
+                side: parsed.side ?? null,
+                reason: 'chart-edit-carries-take-profit',
+              });
+              return;
+            }
           }
 
           // Execute routes in parallel
