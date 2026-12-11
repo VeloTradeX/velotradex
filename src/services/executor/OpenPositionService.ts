@@ -13,13 +13,20 @@ import { parsePositiveAmount, parseFinitePositiveNumber, isCmpEntryPrice, isFill
 import { buildCmpResolvedOpenStrategy, rejectOpenStrategy, validateOpenSignal, validateStaticOpenSignal, normalizeDisplayPriceScale } from '../OpenSignalValidator';
 import { applyOpenPriceAdjustments } from '../OpenPriceAdjustment';
 import priceSnapshotService from '../PriceSnapshotService';
-import { classifyEntryDecision, planChaseReanchor, selectEntryDecisionPrice } from '../EntryDecision';
+import { classifyEntryDecision, evaluateChaseEntry, planChaseReanchor, selectEntryDecisionPrice, ChaseEntryDecision } from '../EntryDecision';
 import { ExecutorServices, ExecutorCapabilities, summarizeParsedForDebug } from './deps';
 import { ClosePositionService } from './ClosePositionService';
+import { LimitEntryTtlChase } from './LimitEntryTtlChase';
 import cfdPriceSyncService from '../CfdPriceSyncService';
-import { nowOrSim } from '../../backtest/Clock';
+import { nowOrSim, simTimeMs } from '../../backtest/Clock';
 
 const debugOrderOpen = createNamedStageDebug('order', 'open');
+
+/**
+ * 追单价差上限（R 倍数）默认值：偏离超过半个 R 视为信号已过期，不再按市价追。
+ * 仅作为 riskConfig.maxChaseR 未配置时的兜底；真正的盈亏比约束由 minEntryRR 兜底。
+ */
+const DEFAULT_MAX_CHASE_R = 0.5;
 
 export class OpenPositionService {
   constructor(
@@ -474,7 +481,9 @@ export class OpenPositionService {
     }
     const { marketInfo, currentPrice } =
         await validateOpenSignal(this.services.auditService, staticOpenSignal, ticker, markets, strategyId, exchangeInstanceId, riskConfig);
-    const { entryPrice: validatedEntryPrice, stopLoss: validatedStopLoss, isLong, R } = staticOpenSignal;
+    const { entryPrice: validatedEntryPrice, stopLoss: validatedStopLoss, isLong } = staticOpenSignal;
+    // R 在 5.1 迟到入场重锚时会被重算（按实际执行价），因此此处用 let。
+    let R = staticOpenSignal.R;
     debugOrderOpen('open signal validated %o', {
         strategyId,
         routeId,
@@ -670,6 +679,12 @@ export class OpenPositionService {
     const entryOrderMode: 'maker' | 'taker' = riskConfig.entryOrderMode === 'maker' ? 'maker' : 'taker';
     const toleranceR = riskConfig.priceTolerance || 0.01; // Default 0.01R
     const tolerance = R * toleranceR; // Convert R multiplier to absolute price tolerance
+    // 追单价差上限：A/B 两条追单路径共用同一把尺子，路由/解析器可通过 maxChaseR 覆盖。
+    const maxChaseR = typeof riskConfig.maxChaseR === 'number'
+        && Number.isFinite(riskConfig.maxChaseR)
+        && riskConfig.maxChaseR > 0
+        ? riskConfig.maxChaseR
+        : DEFAULT_MAX_CHASE_R;
 
     // Use the price captured at message receipt when available: image download +
     // LLM parsing can take several seconds, during which a fast market can move
@@ -690,6 +705,37 @@ export class OpenPositionService {
         logger.info(`Entry decision price: ${decisionPrice} (source=${decision.source}, live=${currentPrice}, snapshotAge=${receiptSnapshot.ageMs}ms)`);
     }
 
+    // 4.1（A）outside_tolerance 追单可行性预判 —— 下单前。
+    // 历史行为：信号入场价被市场甩开后仍挂信号价限价单。对空单=挂在市价上方等反弹，
+    // 对多单=挂在市价下方等回落；价格不回来就永远不成交（实测该路由 36% 的限价单零成交）。
+    // 开启 reanchorOutsideTolerance 后改为按「实时价」市价重锚入场，但必须同时满足：
+    //   1) 价差 ≤ maxChaseR（默认 0.5R）——价差过大说明信号已过期，不追；
+    //   2) 按实时价成交后剩余 RR ≥ minEntryRR——追进去已无盈亏比可言，不追。
+    // 任一条不满足则回落到原限价行为，行为与改动前完全一致。
+    // 注意：判定用实时价（currentPrice）而非快照价，因为市价单实际成交在实时价附近。
+    let outsideToleranceChase: ChaseEntryDecision | null = null;
+    if (!cmpEntry
+        && !isMarket
+        && entryDecision.reason === 'outside_tolerance'
+        && riskConfig.reanchorOutsideTolerance === true) {
+        outsideToleranceChase = evaluateChaseEntry({
+            side: isLong ? 'buy' : 'sell',
+            referencePrice: currentPrice,
+            signalEntryPrice: entryPrice,
+            stopLoss,
+            target: takeProfit,
+            signalR: R,
+            maxChaseR,
+            minEntryRR: riskConfig.minEntryRR,
+        });
+        logger.info(
+            `Outside-tolerance chase check: deviation=${outsideToleranceChase.deviationR.toFixed(3)}R, `
+            + `live=${currentPrice}, maxChaseR=${maxChaseR}R, `
+            + `RR=${outsideToleranceChase.rewardRisk != null ? outsideToleranceChase.rewardRisk.toFixed(2) : 'n/a'} `
+            + `-> ${outsideToleranceChase.shouldChase ? 'MARKET chase' : `keep LIMIT (${outsideToleranceChase.reason})`}`,
+        );
+    }
+
     if (cmpEntry) {
         orderType = 'market';
         orderPrice = undefined;
@@ -698,6 +744,10 @@ export class OpenPositionService {
         orderType = 'market';
         orderPrice = undefined;
         logger.info(`Price condition met for MARKET order. Decision: ${decisionPrice} (${decision.source}), Live: ${currentPrice}, Target: ${entryPrice}, Tolerance: ${tolerance.toFixed(4)} (${toleranceR}R)`);
+    } else if (outsideToleranceChase?.shouldChase) {
+        orderType = 'market';
+        orderPrice = undefined;
+        logger.info(`Price outside tolerance but chaseable, using MARKET order (re-anchor). Live: ${currentPrice}, Target: ${entryPrice}, Deviation: ${outsideToleranceChase.deviationR.toFixed(3)}R, Tolerance: ${tolerance.toFixed(4)} (${toleranceR}R)`);
     } else {
         logger.info(`Price outside tolerance, using LIMIT order. Decision: ${decisionPrice} (${decision.source}), Live: ${currentPrice}, Target: ${entryPrice}, Tolerance: ${tolerance.toFixed(4)} (${toleranceR}R)`);
     }
@@ -728,19 +778,33 @@ export class OpenPositionService {
       orderType, currentPrice, decisionPrice, decisionSource: decision.source, entryPrice, cmpEntry, tolerance,
     });
 
-    // 5.1 迟到入场重锚：仅对“尚未穿过入场价、但在容忍度内”的市价追单生效。
+    // 5.1 迟到入场重锚：市价单必须按「实际执行价」重算 R/仓位，不能沿用信号限价。
+    // 两条入口共用同一套重锚逻辑：
+    //   - within_tolerance：容忍度内的市价追单（历史行为，需 reanchorEntryOnChase）；
+    //   - outside_tolerance：4.1(A) 判定为可追的偏离（需 reanchorOutsideTolerance 且校验通过）。
     // 价格已穿过入场价（passed_entry）时原限价单本应成交，保持历史行为，
     // 避免 R 变小后仓位被放大。重锚只影响风险/仓位与 TP 的 R padding，
     // SL/TP 的绝对价位仍使用博主原值。
-    if (riskConfig.reanchorEntryOnChase === true
+    const chaseTrigger: 'within_tolerance' | 'outside_tolerance' | null =
+        entryDecision.reason === 'within_tolerance' && riskConfig.reanchorEntryOnChase === true
+            ? 'within_tolerance'
+            : (entryDecision.reason === 'outside_tolerance'
+                && riskConfig.reanchorOutsideTolerance === true
+                && outsideToleranceChase?.shouldChase === true)
+                ? 'outside_tolerance'
+                : null;
+    if (chaseTrigger != null
         && orderType === 'market'
         && !cmpEntry
-        && entryDecision.reason === 'within_tolerance'
         && Number.isFinite(stopLoss)
         && stopLoss > 0
         && Number.isFinite(R)
         && R > 0) {
         const signalEntryPrice = entryPrice;
+        const signalR = R;
+        const deviationR = chaseTrigger === 'outside_tolerance' && outsideToleranceChase
+            ? outsideToleranceChase.deviationR
+            : entryDecision.deviation / R;
         const reanchor = planChaseReanchor({
             side: isLong ? 'buy' : 'sell',
             executionEntryPrice: currentPrice,
@@ -761,14 +825,15 @@ export class OpenPositionService {
         }
 
         entryPrice = reanchor.entryPrice;
-        const deviationR = entryDecision.deviation / R;
-        logger.info(`Late entry re-anchored: signal=${signalEntryPrice.toFixed(4)}, execution=${entryPrice.toFixed(4)}, R ${R.toFixed(2)} -> ${reanchor.R.toFixed(2)}, RR=${reanchor.rewardRisk != null ? reanchor.rewardRisk.toFixed(2) : 'n/a'}`);
+        R = reanchor.R;
+        logger.info(`Late entry re-anchored (${chaseTrigger}): signal=${signalEntryPrice.toFixed(4)}, execution=${entryPrice.toFixed(4)}, R ${signalR.toFixed(2)} -> ${reanchor.R.toFixed(2)}, deviation=${deviationR.toFixed(3)}R, RR=${reanchor.rewardRisk != null ? reanchor.rewardRisk.toFixed(2) : 'n/a'}`);
         debugOrderOpen('late entry re-anchored %o', {
             strategyId,
             routeId,
             exchangeInstanceId,
             symbol: normalizedParsed.symbol,
             side: normalizedParsed.side,
+            trigger: chaseTrigger,
             signalEntryPrice,
             executionEntryPrice: entryPrice,
             decisionPrice,
@@ -776,25 +841,28 @@ export class OpenPositionService {
             snapshotAgeMs: receiptSnapshot?.ageMs ?? null,
             stopLoss,
             takeProfit: takeProfit ?? null,
-            signalR: R,
+            signalR,
             effectiveR: reanchor.R,
             deviationR,
             rewardRisk: reanchor.rewardRisk,
             minEntryRR: riskConfig.minEntryRR ?? null,
+            maxChaseR,
         });
         if (strategyId) {
             await this.services.auditService.log(strategyId, 'ENTRY_CHASE_REANCHORED', {
                 symbol: normalizedParsed.symbol,
                 side: normalizedParsed.side,
+                trigger: chaseTrigger,
                 signalEntryPrice,
                 executionEntryPrice: entryPrice,
                 stopLoss,
                 takeProfit: takeProfit ?? null,
-                signalR: R,
+                signalR,
                 effectiveR: reanchor.R,
                 deviationR,
                 rewardRisk: reanchor.rewardRisk,
                 minEntryRR: riskConfig.minEntryRR ?? null,
+                maxChaseR,
                 decisionPrice,
                 decisionSource: decision.source,
                 snapshotAgeMs: receiptSnapshot?.ageMs ?? null,
@@ -1406,6 +1474,63 @@ export class OpenPositionService {
              }
         };
 
+        // 11.1（B）限价入场单存活超时（TTL）：到点只做一次检查，绝不无条件追价。
+        // 是否追单由 LimitEntryTtlChase 内的「价差 ≤ maxChaseR + 剩余 RR ≥ minEntryRR」共同决定；
+        // 不合格则撤单放弃。回测走模拟时钟，不启用真实定时器。
+        const limitTtlMs = orderType === 'limit'
+            && typeof riskConfig.limitEntryTtlMs === 'number'
+            && Number.isFinite(riskConfig.limitEntryTtlMs)
+            && riskConfig.limitEntryTtlMs > 0
+            && simTimeMs() === null
+            ? Math.floor(riskConfig.limitEntryTtlMs)
+            : 0;
+        // claimed：TTL 定时器与 WS 成交监听之间的仲裁标志，
+        // 保证「补保护」与「撤单重入」永远只执行一侧。
+        const ttlState = { claimed: false };
+        let ttlTimer: NodeJS.Timeout | null = null;
+        const limitEntryTtlChase = new LimitEntryTtlChase({
+            exchange,
+            auditService: this.services.auditService,
+        });
+        const runLimitEntryTtl = async (): Promise<void> => {
+            if (ttlState.claimed) return;
+            ttlState.claimed = true;
+            try {
+                const outcome = await this.capabilities.runWithStrategyTrace(strategyId, async () => {
+                    return limitEntryTtlChase.run({
+                        order: orderRecord,
+                        normalizedParsed,
+                        riskConfig,
+                        source,
+                        strategyId,
+                        exchangeInstanceId,
+                        routeId,
+                        isLong: !!isLong,
+                        limitPrice: entryPrice,
+                        stopLoss,
+                        takeProfit: takeProfit ?? undefined,
+                        signalR: R,
+                        maxChaseR,
+                        ttlMs: limitTtlMs,
+                        onPostFill: async (filledDetails) => {
+                            await handlePostFill(filledDetails);
+                        },
+                        onReenter: async (parsed) => {
+                            await this.handleOpen(parsed, riskConfig, source, strategyId, exchangeInstanceId, routeId);
+                        },
+                    });
+                });
+                // 撤单被拒 / 异常时解除仲裁，把订单交回 WS 成交监听处理，
+                // 避免订单卡在 PENDING 且无人负责补保护。
+                if (outcome === 'cancel-rejected' || outcome === 'error') {
+                    ttlState.claimed = false;
+                }
+            } catch (error: any) {
+                ttlState.claimed = false;
+                logger.error(`[LimitEntryTTL] TTL handling failed for order ${orderRecord.id}`, formatError(error));
+            }
+        };
+
         if (isFilled) {
              // P0-2: finished 但零成交（IOC 未成交，left=size）时跳过 post-fill：
              // 仓位不存在，WS handler 会把订单标记为 cancelled/CLOSED。
@@ -1432,11 +1557,25 @@ export class OpenPositionService {
                 exchangeOrderId: entryResult.id,
             });
 
+            // B: 限价入场单挂 TTL 定时器（市价单不挂）。
+            if (limitTtlMs > 0) {
+                ttlTimer = setTimeout(() => { void runLimitEntryTtl(); }, limitTtlMs);
+                (ttlTimer as any).unref?.();
+                logger.info(`[LimitEntryTTL] Order ${orderRecord.id} armed: re-check after ${limitTtlMs}ms if still unfilled`);
+            }
+
             // P0-1: 限价单挂单可能长时间不成交，timeoutMs=0 表示无限等待（纯 WS 监听），
             // 不再在 60s 后误标 RISK_UNPROTECTED；市价单保留默认超时（REST 兜底）。
             const fillWaitTimeout = orderType === 'limit' ? 0 : this.capabilities.getFillWaitTimeout(exchange);
             exchange.waitForOrderFill(entryResult.id, normalizedParsed.symbol, fillWaitTimeout)
                 .then(async (filledOrder) => {
+                     // TTL 已接管（撤单/重入）时不再重复处理，避免一笔单子既补保护又重开仓。
+                     if (ttlState.claimed) {
+                         logger.info(`Order ${filledOrder.id} fill arrived after TTL claimed it — handled by TTL path`);
+                         return;
+                     }
+                     ttlState.claimed = true;
+                     if (ttlTimer) { clearTimeout(ttlTimer); ttlTimer = null; }
                      await this.capabilities.runWithStrategyTrace(strategyId, async () => {
                          logger.info(`Order ${filledOrder.id} filled (WS)! Executing Post-Fill Logic...`);
                          debugOrderOpen('websocket fill received %o', {
@@ -1450,6 +1589,13 @@ export class OpenPositionService {
                      });
                 })
                 .catch(async (err) => {
+                    // TTL 路径已自行处理（撤单/重入/补保护），此处不再标 RISK_UNPROTECTED。
+                    if (ttlState.claimed) {
+                        logger.info(`Order ${entryResult.id} monitor ended after TTL claimed it — TTL path owns the outcome`);
+                        return;
+                    }
+                    ttlState.claimed = true;
+                    if (ttlTimer) { clearTimeout(ttlTimer); ttlTimer = null; }
                     await this.capabilities.runWithStrategyTrace(strategyId, async () => {
                         logger.warn(`Order ${entryResult.id} monitor ended/timed out`, formatError(err));
                         debugOrderOpen('websocket fill monitor ended %o', {

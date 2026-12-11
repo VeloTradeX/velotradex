@@ -155,3 +155,97 @@ export function planChaseReanchor(input: ChaseReanchorInput): ChaseReanchorResul
 
   return { entryPrice, R, rewardRisk };
 }
+
+/**
+ * 追单可行性：信号入场价与「执行参考价」之间的价差，是否仍然值得按市价重锚入场。
+ *
+ * 两个使用场景（同一把尺子）：
+ *   1) 下单前（A）：信号入场价相对实时价已偏离容忍度 → 与其挂一张大概率不成交的限价单，
+ *      不如按实时价市价重锚入场；
+ *   2) 限价单挂单超时（B）：挂单存活超过 TTL 仍未成交 → 到点检查一次，只有价差仍在
+ *      可接受范围内、且剩余盈亏比仍达标时才追，否则撤单放弃。
+ *
+ * 判定顺序（任一不满足即不追）：
+ *   - 价差 deviationR = |referencePrice - signalEntryPrice| / signalR ≤ maxChaseR；
+ *   - referencePrice 相对 SL/TP 的方向合法（复用 planChaseReanchor 的校验）；
+ *   - 按 referencePrice 成交后的剩余盈亏比 ≥ minEntryRR。
+ */
+export interface ChaseEntryInput {
+  side: 'buy' | 'sell';
+  /** 执行参考价：A 用下单前的实时价；B 用超时检查时的实时价 */
+  referencePrice: number;
+  /** 信号入场价（已做 padding 的限价挂单价） */
+  signalEntryPrice: number;
+  stopLoss: number;
+  target?: number | null;
+  /** 信号 R = |signalEntryPrice - stopLoss|，用于把价差换算成 R 倍数 */
+  signalR: number;
+  /** 允许追单的最大价差（R 倍数）；null/undefined = 不按价差限制 */
+  maxChaseR?: number | null;
+  /** 追单重锚后要求的最低剩余盈亏比；null/undefined = 不校验 */
+  minEntryRR?: number | null;
+}
+
+export interface ChaseEntryDecision {
+  /** true = 可以按 referencePrice 市价重锚入场 */
+  shouldChase: boolean;
+  /** 信号入场价与参考价的价差（R 倍数） */
+  deviationR: number;
+  /** 若按 referencePrice 成交，重算后的 R = |referencePrice - stopLoss| */
+  effectiveR: number;
+  /** 追单后剩余盈亏比 |target - referencePrice| / effectiveR（无有效 target 时为 null） */
+  rewardRisk: number | null;
+  /** shouldChase=false 时给出原因，便于日志/审计 */
+  reason?: string;
+}
+
+export function evaluateChaseEntry(input: ChaseEntryInput): ChaseEntryDecision {
+  const { side, referencePrice, signalEntryPrice, stopLoss, target, signalR } = input;
+  const reject = (
+    reason: string,
+    deviationR: number,
+    effectiveR: number,
+    rewardRisk: number | null,
+  ): ChaseEntryDecision => ({ shouldChase: false, deviationR, effectiveR, rewardRisk, reason });
+
+  if (!Number.isFinite(signalR) || signalR <= 0) {
+    return reject(`Invalid signal R: ${signalR}`, Number.NaN, Number.NaN, null);
+  }
+  if (!Number.isFinite(referencePrice) || referencePrice <= 0) {
+    return reject(`Invalid reference price: ${referencePrice}`, Number.NaN, Number.NaN, null);
+  }
+  if (!Number.isFinite(signalEntryPrice) || signalEntryPrice <= 0) {
+    return reject(`Invalid signal entry price: ${signalEntryPrice}`, Number.NaN, Number.NaN, null);
+  }
+
+  const deviationR = Math.abs(referencePrice - signalEntryPrice) / signalR;
+  const maxChaseR = input.maxChaseR;
+  if (typeof maxChaseR === 'number' && Number.isFinite(maxChaseR) && maxChaseR > 0
+    && deviationR > maxChaseR) {
+    return reject(
+      `Deviation ${deviationR.toFixed(3)}R exceeds maxChaseR ${maxChaseR}R`,
+      deviationR,
+      Number.NaN,
+      null,
+    );
+  }
+
+  // 方向 / 目标合法性 + 剩余盈亏比校验，全部复用市价重锚的既有语义。
+  const plan = planChaseReanchor({
+    side,
+    executionEntryPrice: referencePrice,
+    stopLoss,
+    target,
+    minEntryRR: input.minEntryRR,
+  });
+  if (plan.invalidReason) {
+    return reject(plan.invalidReason, deviationR, plan.R, plan.rewardRisk);
+  }
+
+  return {
+    shouldChase: true,
+    deviationR,
+    effectiveR: plan.R,
+    rewardRisk: plan.rewardRisk,
+  };
+}

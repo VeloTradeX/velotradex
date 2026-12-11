@@ -166,6 +166,21 @@ export interface StrategyRiskConfig {
   // 追单重锚后要求的最低剩余盈亏比 |TP - entry| / |entry - SL|；null/undefined = 不校验。
   minEntryRR?: number | null;
 
+  // 信号入场价已偏离市价（outside_tolerance）时的处理策略（A）：
+  // true  = 与其在信号入场价挂一张大概率等不回来的限价单，改为按实时价市价重锚入场；
+  //         受 maxChaseR / minEntryRR 双重护栏约束，不合格时仍回落到原限价行为。
+  // false/undefined = 保持历史行为（继续挂信号入场价限价）。
+  reanchorOutsideTolerance?: boolean;
+
+  // 追单价差上限（R 倍数）：信号入场价与执行参考价的偏离超过该值就不再追。
+  // 覆盖 A（下单前）与 B（限价挂单超时）两条路径；null/undefined = 使用内置默认值。
+  maxChaseR?: number | null;
+
+  // 限价入场单存活时间（毫秒，B）：挂单超过该时长仍未成交时，
+  // 按「价差合理 + 剩余盈亏比达标」决定市价追单，否则撤单放弃。
+  // 0/undefined = 不启用（保持历史行为：GTC 限价单无限等待）。
+  limitEntryTtlMs?: number | null;
+
   // Conflict Handling
   autoCloseOppositePosition?: boolean; // If true, closes existing opposite position before opening new one (One-way mode simulation)
 

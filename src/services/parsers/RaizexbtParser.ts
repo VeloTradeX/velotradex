@@ -123,7 +123,14 @@ export class RaizexbtParser implements IStrategyParser {
             positionSizingMode: 'risk_based',
             // 迟到入场：市价追单时按实际执行价重算 R/仓位，避免实际风险超出预算。
             reanchorEntryOnChase: true,
-            minEntryRR: 1.2
+            minEntryRR: 1.2,
+            // 信号入场价已偏离市价（outside_tolerance）：不再挂一张大概率等不回来的
+            // 限价单，改按实时价市价重锚入场；价差 > 0.5R 或剩余 RR < minEntryRR 时回落限价。
+            reanchorOutsideTolerance: true,
+            maxChaseR: 0.5,
+            // 限价挂单 5 分钟未成交：价差仍 ≤ 0.5R 且剩余 RR 达标才撤单改市价追，
+            // 否则直接撤单放弃，避免限价单无限挂着等一个不会回来的价格。
+            limitEntryTtlMs: 5 * 60 * 1000,
         };
     }
 
